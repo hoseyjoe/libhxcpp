@@ -4787,6 +4787,7 @@ public:
       gAllocGroups[gid].clear();
 
       int newSize = mFreeBlocks.size();
+      int oldCount = mAllBlocks.size();
       for(int i=0;i<n;i++)
       {
          BlockData *block = (BlockData *)(aligned + i*IMMIX_BLOCK_SIZE);
@@ -4800,7 +4801,14 @@ public:
          std::atomic_thread_fence(std::memory_order_release);
          mFreeBlocks.mSize = mFreeBlocks.mSize + 1;
       }
-      std::stable_sort(&mAllBlocks[0], &mAllBlocks[0] + mAllBlocks.size(), SortByBlockPtr );
+      // The list is kept sorted by address and the new blocks are one ascending
+      //  run, so they only need merging in.  Sorting the whole list on every
+      //  growth was quadratic over a large heap.  While borrowing, calcMoveOrder
+      //  has reordered the list, so sort it all as before.
+      if (inJustBorrowing)
+         std::stable_sort(&mAllBlocks[0], &mAllBlocks[0] + mAllBlocks.size(), SortByBlockPtr );
+      else if (oldCount>0 && n>0 && !SortByBlockPtr(mAllBlocks[oldCount-1], mAllBlocks[oldCount]))
+         std::inplace_merge(&mAllBlocks[0], &mAllBlocks[0] + oldCount, &mAllBlocks[0] + mAllBlocks.size(), SortByBlockPtr );
       mAllBlocksCount = mAllBlocks.size();
       for(int i=0;i<BLOCK_OFSIZE_COUNT;i++)
          mNextFreeBlockOfSize[i] = newSize;
